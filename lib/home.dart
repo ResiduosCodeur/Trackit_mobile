@@ -487,11 +487,11 @@ class _ProfileState extends State<Profile> {
   Future<void> edit(String key, String label) async {
     final ok = await formDialog(
       context,
-      'Edit $label',
+      key == 'upi_id' && user[key] == null ? 'Add UPI ID' : 'Edit $label',
       [InputSpec(key, label, value: user[key] ?? '')],
       (v) async {
         final response = await widget.api.request(
-          '/api/account/profile',
+          key == 'upi_id' ? '/api/mobile/profile/upi' : '/api/account/profile',
           method: 'PATCH',
           body: v,
         );
@@ -617,6 +617,14 @@ class _ProfileState extends State<Profile> {
                   )
                 : null,
           ),
+      ]),
+      panel([
+        title('UPI ID'),
+        note(user['upi_id'] ?? 'Add your UPI ID so group members can pay you.'),
+        OutlinedButton(
+          onPressed: () => edit('upi_id', 'UPI ID'),
+          child: Text(user['upi_id'] == null ? 'Add UPI ID' : 'Edit UPI ID'),
+        ),
       ]),
       panel([
         title('Password'),

@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -5,7 +6,8 @@ import 'package:trackit_mobile2/api.dart';
 import 'package:trackit_mobile2/group.dart';
 
 class LedgerApi extends TrackApi {
-  LedgerApi() : super(Uri.parse('https://example.org'));
+  LedgerApi({this.viewer = 1}) : super(Uri.parse('https://example.org'));
+  final int viewer;
   final logs = <Json>[];
   final from = {'userId': 2, 'name': 'Mia'};
   final to = {'userId': 1, 'name': 'Sam'};
@@ -42,9 +44,14 @@ class LedgerApi extends TrackApi {
         'created_at': '2026-12-05',
         'creator_name': 'Sam',
       },
-      'access': {'userId': 1},
+      'access': {'userId': viewer},
       'members': [
-        {'id': 1, 'name': 'Sam', 'email': 'sam@example.org'},
+        {
+          'id': 1,
+          'name': 'Sam',
+          'email': 'sam@example.org',
+          'upi_id': 'sam@bank',
+        },
       ],
       'debts': debts,
       'simplifiedDebts': debts,
@@ -55,6 +62,47 @@ class LedgerApi extends TrackApi {
 }
 
 void main() {
+  testWidgets(
+    'UPI uses the creditor and edited amount until explicitly recorded',
+    (tester) async {
+      FlutterSecureStorage.setMockInitialValues({});
+      final api = LedgerApi(viewer: 2);
+      final messenger = tester.binding.defaultBinaryMessenger;
+      const channel = MethodChannel('trackit/upi');
+      Uri? opened;
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        expect(call.method, 'open');
+        opened = Uri.parse(call.arguments as String);
+        return null;
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+      await tester.pumpWidget(MaterialApp(home: GroupPage(api, 1)));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Settle up'));
+      await tester.pumpAndSettle();
+      expect(find.text('5.00'), findsOneWidget);
+      final amount = find.descendant(
+        of: find.byType(Dialog),
+        matching: find.byType(TextFormField),
+      );
+      await tester.enterText(amount, '2.5');
+      await tester.tap(find.text('Pay with UPI app'));
+      await tester.pumpAndSettle();
+      expect(opened?.scheme, 'upi');
+      expect(opened?.host, 'pay');
+      expect(opened?.queryParameters, {
+        'pa': 'sam@bank',
+        'pn': 'Sam',
+        'am': '2.50',
+        'cu': 'INR',
+      });
+      expect(api.logs, isEmpty);
+      await tester.tap(find.text('Record payment'));
+      await tester.pumpAndSettle();
+      expect(api.logs.single['amount'], '2.5');
+    },
+  );
+
   testWidgets('saved expense and settlement refresh the open group', (
     tester,
   ) async {
@@ -83,7 +131,8 @@ void main() {
     expect(find.text('Bus fare'), findsOneWidget);
     await tester.tap(find.text('Settle up'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Record settlement'));
+    expect(find.text('Pay with UPI app'), findsNothing);
+    await tester.tap(find.text('Record payment'));
     await tester.pumpAndSettle();
     expect(find.text('Mia paid you'), findsOneWidget);
     expect(find.text('Settle up'), findsNothing);

@@ -33,8 +33,11 @@ void main() {
     expect(find.text('Email or username'), findsOneWidget);
     await tester.tap(find.text('Create account').first);
     await tester.pumpAndSettle();
-    expect(find.text('Start your ledger'), findsOneWidget);
-    expect(find.text('Username'), findsOneWidget);
+    expect(find.byType(TextFormField), findsNWidgets(4));
+    for (final label in ['Name', 'Username', 'Email', 'Password']) {
+      expect(find.text(label), findsOneWidget);
+    }
+    expect(find.widgetWithText(FilledButton, 'Create account'), findsOneWidget);
     expect(api.calls, isEmpty);
   });
   testWidgets('expense editor keeps entered data after invalid amount', (

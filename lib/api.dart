@@ -17,6 +17,24 @@ class ApiError implements Exception {
   String toString() => message;
 }
 
+class GoogleUsernameRequired extends ApiError {
+  final String? hint;
+  const GoogleUsernameRequired([this.hint])
+    : super(hint ?? 'Choose your username.');
+}
+
+void _checkGoogleUsername(dynamic redirect) {
+  if (redirect is! String) return;
+  switch (Uri.tryParse(redirect)?.queryParameters['error']) {
+    case 'UsernameRequired':
+      throw const GoogleUsernameRequired();
+    case 'UsernameTaken':
+      throw const GoogleUsernameRequired(
+        'That username is taken. Choose another.',
+      );
+  }
+}
+
 class TrackApi {
   final Uri site;
   Uri get linkSite {
@@ -150,6 +168,9 @@ class TrackApi {
         );
       }
       if (res.statusCode < 200 || res.statusCode >= 300 || data == null) {
+        if (path == '/api/auth/callback/mobile-google' && data is Map) {
+          _checkGoogleUsername(data['url']);
+        }
         if (data is Map && data['error'] is String) {
           throw ApiError(data['error'], res.statusCode);
         }
@@ -191,6 +212,7 @@ class TrackApi {
       rethrow;
     }
     final target = Uri.tryParse(callback['url']?.toString() ?? '');
+    if (provider == 'mobile-google') _checkGoogleUsername(callback['url']);
     if (target?.queryParameters.containsKey('error') == true ||
         !_cookies.keys.any(_session)) {
       throw ApiError(
@@ -201,7 +223,14 @@ class TrackApi {
     }
   }
 
-  Future<void> google() async {
+  Future<void> loginGoogle(String token, {String? username}) =>
+      login('mobile-google', {
+        'idToken': token,
+        'chooseUsername': 'true',
+        'username': ?username,
+      });
+
+  Future<String> googleToken() async {
     const webId = String.fromEnvironment('GOOGLE_WEB_CLIENT_ID');
     const iosId = String.fromEnvironment('GOOGLE_IOS_CLIENT_ID');
     final google = GoogleSignIn.instance;
@@ -217,7 +246,7 @@ class TrackApi {
     if (token == null) {
       throw const ApiError('Google could not verify this account.');
     }
-    await login('mobile-google', {'idToken': token});
+    return token;
   }
 
   Future<void> signOut() async {

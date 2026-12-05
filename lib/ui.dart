@@ -202,12 +202,24 @@ Future<bool> formDialog(
   String? detail,
   String button = 'Save',
   bool danger = false,
+  String? secondaryLabel,
+  Widget? secondaryIcon,
+  Future<void> Function(Map<String, String>)? secondaryAction,
 }) async {
   return await showDialog<bool>(
         context: context,
         barrierDismissible: false,
-        builder: (_) =>
-            _EditDialog(heading, fields, save, detail, button, danger),
+        builder: (_) => _EditDialog(
+          heading,
+          fields,
+          save,
+          detail,
+          button,
+          danger,
+          secondaryLabel,
+          secondaryIcon,
+          secondaryAction,
+        ),
       ) ??
       false;
 }
@@ -218,6 +230,9 @@ class _EditDialog extends StatefulWidget {
   final Future<void> Function(Map<String, String>) save;
   final bool danger;
   final String? detail;
+  final String? secondaryLabel;
+  final Widget? secondaryIcon;
+  final Future<void> Function(Map<String, String>)? secondaryAction;
   const _EditDialog(
     this.heading,
     this.fields,
@@ -225,6 +240,9 @@ class _EditDialog extends StatefulWidget {
     this.detail,
     this.button,
     this.danger,
+    this.secondaryLabel,
+    this.secondaryIcon,
+    this.secondaryAction,
   );
   @override
   State<_EditDialog> createState() => _EditDialogState();
@@ -234,15 +252,19 @@ class _EditDialogState extends State<_EditDialog> {
   late final values = {for (final s in widget.fields) s.key: s.value};
   String? error;
   bool busy = false;
-  Future<void> submit() async {
+  Future<void> submit({bool secondary = false}) async {
     if (busy) return;
     setState(() {
       busy = true;
       error = null;
     });
     try {
-      await widget.save(values);
-      if (mounted) Navigator.pop(context, true);
+      if (secondary) {
+        await widget.secondaryAction!(values);
+      } else {
+        await widget.save(values);
+        if (mounted) Navigator.pop(context, true);
+      }
     } catch (e) {
       if (mounted) setState(() => error = e.toString());
     } finally {
@@ -257,6 +279,14 @@ class _EditDialogState extends State<_EditDialog> {
       if (widget.detail != null) note(widget.detail!),
       for (final s in widget.fields) Entry(s, (v) => values[s.key] = v),
       if (error != null) Text(error!, style: const TextStyle(color: negative)),
+      if (widget.secondaryLabel != null)
+        OutlinedButton.icon(
+          onPressed: busy || widget.secondaryAction == null
+              ? null
+              : () => submit(secondary: true),
+          icon: widget.secondaryIcon,
+          label: Text(widget.secondaryLabel!),
+        ),
       FilledButton(
         style: widget.danger
             ? FilledButton.styleFrom(backgroundColor: const Color(0xffa9344f))

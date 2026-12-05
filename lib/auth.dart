@@ -73,6 +73,37 @@ class _AuthPageState extends State<AuthPage> {
   bool signup = false, busy = false;
   String? error, invite;
   final values = <String, String>{};
+  String validateUsername(String? input) {
+    final name = input?.trim() ?? '';
+    if (!RegExp(r'^[a-zA-Z0-9._-]{1,50}$').hasMatch(name)) {
+      throw const ApiError(
+        'Use 1–50 letters, numbers, periods, underscores, or hyphens.',
+      );
+    }
+    return name;
+  }
+
+  Future<bool> chooseGoogleUsername(String token, String? initialError) async {
+    if (!mounted) return false;
+    return formDialog(
+      context,
+      'Choose your username',
+      [
+        InputSpec(
+          'username',
+          'Username',
+          value: signup ? values['username'] ?? '' : '',
+        ),
+      ],
+      (v) => widget.api.loginGoogle(
+        token,
+        username: validateUsername(v['username']),
+      ),
+      detail: initialError ?? 'Your group members will see this username.',
+      button: 'Create account',
+    );
+  }
+
   Future<void> submit({bool google = false}) async {
     if (busy) return;
     setState(() {
@@ -81,7 +112,12 @@ class _AuthPageState extends State<AuthPage> {
     });
     try {
       if (google) {
-        await widget.api.google();
+        final token = await widget.api.googleToken();
+        try {
+          await widget.api.loginGoogle(token);
+        } on GoogleUsernameRequired catch (e) {
+          if (!await chooseGoogleUsername(token, e.hint)) return;
+        }
       } else {
         final email = (values['email'] ?? '').trim(),
             password = values['password'] ?? '';
@@ -241,8 +277,12 @@ class _AuthPageState extends State<AuthPage> {
               ),
               for (final spec in [
                 if (signup) ...[
-                  const InputSpec('name', 'Name'),
-                  const InputSpec('username', 'Username'),
+                  InputSpec('name', 'Name', value: values['name'] ?? ''),
+                  InputSpec(
+                    'username',
+                    'Username',
+                    value: values['username'] ?? '',
+                  ),
                 ],
                 InputSpec(
                   'email',
