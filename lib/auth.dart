@@ -283,7 +283,7 @@ class _AuthPageState extends State<AuthPage> {
               const Center(
                 child: Text('OR', style: TextStyle(color: muted)),
               ),
-              OutlinedButton(
+              OutlinedButton.icon(
                 onPressed: busy
                     ? null
                     : () {
@@ -298,7 +298,13 @@ class _AuthPageState extends State<AuthPage> {
                           );
                         }
                       },
-                child: const Text('Continue with Google'),
+                icon: Image.asset(
+                  'assets/images/google-g.png',
+                  width: 18,
+                  height: 18,
+                  excludeFromSemantics: true,
+                ),
+                label: const Text('Continue with Google'),
               ),
             ], padding: 28),
           ),

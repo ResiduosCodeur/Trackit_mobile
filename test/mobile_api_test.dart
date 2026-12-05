@@ -47,6 +47,27 @@ void main() {
       expect((await home(restored))['user']['id'], me);
       await signup(guest, 'guest');
       final them = (await home(guest))['user']['id'];
+      final linkedGroup = (await owner.request(
+        '/api/groups',
+        method: 'POST',
+        body: {'name': 'Link-only trip'},
+      ))['groupId'];
+      final linkPath =
+          (await owner.request('/api/mobile/groups/$linkedGroup'))['invitePath']
+              as String;
+      final joinPath = '/api/mobile$linkPath';
+      expect((await guest.request(joinPath))['name'], 'Link-only trip');
+      for (var attempt = 0; attempt < 2; attempt++) {
+        expect(
+          (await guest.request(joinPath, method: 'POST'))['groupId'],
+          linkedGroup,
+        );
+      }
+      final members =
+          (await guest.request('/api/mobile/groups/$linkedGroup'))['members']
+              as List;
+      expect(members.where((member) => member['id'] == them), hasLength(1));
+      await owner.request('/api/groups/$linkedGroup', method: 'DELETE');
       final groupId = (await owner.request(
         '/api/groups',
         method: 'POST',
