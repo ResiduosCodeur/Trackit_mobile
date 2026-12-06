@@ -293,6 +293,7 @@ class _GroupPageState extends State<GroupPage> {
               trailing: Text(
                 money(l['amount']),
                 style: TextStyle(
+                  fontSize: 18,
                   fontWeight: FontWeight.w600,
                   color: l['kind'] == 'expense' ? ink : positive,
                 ),
