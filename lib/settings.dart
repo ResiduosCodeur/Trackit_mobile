@@ -19,13 +19,14 @@ class _SettingsState extends State<SettingsPage> {
   late Future<Json> data = Future.value(widget.initial);
   String get endpoint => '/api/groups/${widget.id}';
   bool saving = false;
-  void refresh() {
+  Future<void> refresh() async {
     if (mounted) {
       setState(() {
         data = widget.api
             .request('/api/mobile/groups/${widget.id}')
             .then((d) => d as Json);
       });
+      await data.then<void>((_) {}, onError: (Object _) {});
     }
   }
 
@@ -206,7 +207,7 @@ class _SettingsState extends State<SettingsPage> {
               style: TextStyle(color: negative),
             ),
           ),
-      ]);
+      ], onRefresh: refresh);
     }),
   );
 }
@@ -226,6 +227,7 @@ class _InviteState extends State<InvitePage> {
   String? error;
   bool busy = false;
   Timer? timer;
+  int searchVersion = 0;
   String get path => '/api/groups/${widget.id}/members';
   @override
   void dispose() {
@@ -235,6 +237,7 @@ class _InviteState extends State<InvitePage> {
 
   void search(String value) {
     timer?.cancel();
+    searchVersion++;
     setState(() {
       query = value.trim();
       selected = null;
@@ -243,16 +246,30 @@ class _InviteState extends State<InvitePage> {
     });
     final term = query;
     if (term.isEmpty || term.contains('@', 1)) return;
-    timer = Timer(const Duration(milliseconds: 300), () async {
-      try {
-        final data = await widget.api.request(
-          Uri(path: path, queryParameters: {'q': term}).toString(),
-        );
-        if (mounted && query == term) setState(() => matches = rows(data));
-      } catch (e) {
-        if (mounted && query == term) setState(() => error = e.toString());
-      }
-    });
+    timer = Timer(const Duration(milliseconds: 300), refreshMatches);
+  }
+
+  Future<void> refreshMatches() async {
+    timer?.cancel();
+    final term = query;
+    if (term.isEmpty || term.contains('@', 1)) return;
+    final version = ++searchVersion;
+    try {
+      final data = await widget.api.request(
+        Uri(path: path, queryParameters: {'q': term}).toString(),
+      );
+      if (mounted && version == searchVersion)
+        setState(() {
+          matches = rows(data);
+          selected = matches
+              .where((m) => m['id'] == selected?['id'])
+              .firstOrNull;
+          error = null;
+        });
+    } catch (e) {
+      if (mounted && version == searchVersion)
+        setState(() => error = e.toString());
+    }
   }
 
   Future<void> invite() async {
@@ -299,6 +316,6 @@ class _InviteState extends State<InvitePage> {
         onPressed: busy || query.isEmpty ? null : invite,
         child: const Text('Send invitation'),
       ),
-    ]),
+    ], onRefresh: refreshMatches),
   );
 }

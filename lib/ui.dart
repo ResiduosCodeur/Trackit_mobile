@@ -70,11 +70,12 @@ Widget avatar(Json user) {
 
 class PageBody extends StatelessWidget {
   final List<Widget> children;
-  const PageBody(this.children, {super.key});
+  final RefreshCallback? onRefresh;
+  const PageBody(this.children, {this.onRefresh, super.key});
   @override
-  Widget build(BuildContext context) => SafeArea(
-    top: false,
-    child: ListView(
+  Widget build(BuildContext context) {
+    final list = ListView(
+      physics: onRefresh == null ? null : const AlwaysScrollableScrollPhysics(),
       padding: const EdgeInsets.fromLTRB(20, 12, 20, 64),
       children: [
         Align(
@@ -85,8 +86,14 @@ class PageBody extends StatelessWidget {
           ),
         ),
       ],
-    ),
-  );
+    );
+    return SafeArea(
+      top: false,
+      child: onRefresh == null
+          ? list
+          : RefreshIndicator(onRefresh: onRefresh!, child: list),
+    );
+  }
 }
 
 AppBar bar(String label, {List<Widget>? actions}) =>
@@ -206,6 +213,7 @@ Future<bool> formDialog(
   String? secondaryLabel,
   Widget? secondaryIcon,
   Future<void> Function(Map<String, String>)? secondaryAction,
+  ({String label, Future<bool> Function() confirm})? deleteAction,
 }) async {
   return await showDialog<bool>(
         context: context,
@@ -221,6 +229,7 @@ Future<bool> formDialog(
           secondaryLabel,
           secondaryIcon,
           secondaryAction,
+          deleteAction,
         ),
       ) ??
       false;
@@ -236,6 +245,7 @@ class _EditDialog extends StatefulWidget {
   final String? secondaryLabel;
   final Widget? secondaryIcon;
   final Future<void> Function(Map<String, String>)? secondaryAction;
+  final ({String label, Future<bool> Function() confirm})? deleteAction;
   const _EditDialog(
     this.heading,
     this.fields,
@@ -247,6 +257,7 @@ class _EditDialog extends StatefulWidget {
     this.secondaryLabel,
     this.secondaryIcon,
     this.secondaryAction,
+    this.deleteAction,
   );
   @override
   State<_EditDialog> createState() => _EditDialogState();
@@ -256,14 +267,17 @@ class _EditDialogState extends State<_EditDialog> {
   late final values = {for (final s in widget.fields) s.key: s.value};
   String? error;
   bool busy = false;
-  Future<void> submit({bool secondary = false}) async {
+  Future<void> submit({bool secondary = false, bool deleting = false}) async {
     if (busy) return;
     setState(() {
       busy = true;
       error = null;
     });
     try {
-      if (secondary) {
+      if (deleting) {
+        final deleted = await widget.deleteAction!.confirm();
+        if (deleted && mounted) Navigator.pop(context, true);
+      } else if (secondary) {
         await widget.secondaryAction!(values);
       } else {
         await widget.save(values);
@@ -299,13 +313,19 @@ class _EditDialogState extends State<_EditDialog> {
         onPressed: busy ? null : submit,
         child: Text(busy ? 'Please wait…' : widget.button),
       ),
+      if (widget.deleteAction case final action?)
+        OutlinedButton(
+          style: OutlinedButton.styleFrom(foregroundColor: negative),
+          onPressed: busy ? null : () => submit(deleting: true),
+          child: Text(action.label),
+        ),
     ]),
   );
 }
 
 class DataView extends StatelessWidget {
   final Future<Json> data;
-  final VoidCallback retry;
+  final RefreshCallback retry;
   final Widget Function(Json) builder;
   const DataView(this.data, this.retry, this.builder, {super.key});
   @override
@@ -321,7 +341,7 @@ class DataView extends StatelessWidget {
           child: PageBody([
             note(s.error.toString()),
             OutlinedButton(onPressed: retry, child: const Text('Retry')),
-          ]),
+          ], onRefresh: retry),
         );
       }
       return builder(s.requireData);

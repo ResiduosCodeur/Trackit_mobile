@@ -26,11 +26,12 @@ class _HomePageState extends State<HomePage> {
   late Future<Json> data = load();
   Future<Json> load() async =>
       await widget.api.request('/api/mobile/home') as Json;
-  void refresh() {
+  Future<void> refresh() async {
     if (!mounted) return;
     setState(() {
       data = load();
     });
+    await data.then<void>((_) {}, onError: (Object _) {});
   }
 
   @override
@@ -183,33 +184,27 @@ class _HomePageState extends State<HomePage> {
         ],
       ),
       floatingActionButton: _CreateGroupButton(widget.api, group),
-      body: RefreshIndicator(
-        onRefresh: () async {
-          refresh();
-          await data;
-        },
-        child: PageBody([
-          stacked([
-            note('$greeting,'),
-            title(user['name'] ?? 'there', 36),
-            note('Keep track of shared expenses, all in one place.'),
-          ], gap: 4),
-          Row(
-            children: [
-              Expanded(child: title('Recent groups', 20)),
-              TextButton(
-                onPressed: () => open(
-                  AllGroups(widget.api, groupCount: d['groupCount'] as int?),
-                ),
-                child: const Text('All groups →'),
+      body: PageBody([
+        stacked([
+          note('$greeting,'),
+          title(user['name'] ?? 'there', 36),
+          note('Keep track of shared expenses, all in one place.'),
+        ], gap: 4),
+        Row(
+          children: [
+            Expanded(child: title('Recent groups', 20)),
+            TextButton(
+              onPressed: () => open(
+                AllGroups(widget.api, groupCount: d['groupCount'] as int?),
               ),
-            ],
-          ),
-          if (groups.isEmpty)
-            panel([note('No groups yet. Tap + to create your first group.')]),
-          for (final g in groups.take(6)) groupCard(g),
-        ]),
-      ),
+              child: const Text('All groups →'),
+            ),
+          ],
+        ),
+        if (groups.isEmpty)
+          panel([note('No groups yet. Tap + to create your first group.')]),
+        for (final g in groups.take(6)) groupCard(g),
+      ], onRefresh: refresh),
     );
   });
 }
@@ -317,11 +312,12 @@ class _AllGroupsState extends State<AllGroups> {
     super.dispose();
   }
 
-  void refresh() {
+  Future<void> refresh() async {
     if (!mounted) return;
     setState(() {
       data = load();
     });
+    await data.then<void>((_) {}, onError: (Object _) {});
   }
 
   int page = 0;
@@ -402,7 +398,7 @@ class _AllGroupsState extends State<AllGroups> {
               ),
             ],
           ),
-      ]);
+      ], onRefresh: refresh);
     }),
   );
 }
@@ -418,6 +414,23 @@ class Invitations extends StatefulWidget {
 class _InvitationsState extends State<Invitations> {
   late final pending = [...widget.invitations];
   bool busy = false;
+  Future<void> refresh() async {
+    if (busy) return;
+    setState(() => busy = true);
+    try {
+      final home = await widget.api.request('/api/mobile/home');
+      if (mounted)
+        setState(() {
+          pending.clear();
+          pending.addAll(rows(home['invitations']));
+        });
+    } catch (e) {
+      if (mounted) message(context, e.toString());
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
   Future<void> respond(Json i, String status) async {
     setState(() => busy = true);
     try {
@@ -455,7 +468,7 @@ class _InvitationsState extends State<Invitations> {
             ],
           ),
         ]),
-    ]),
+    ], onRefresh: refresh),
   );
 }
 
@@ -469,7 +482,19 @@ class Profile extends StatefulWidget {
 }
 
 class _ProfileState extends State<Profile> {
-  late final user = {...widget.user};
+  late Json user = {...widget.user};
+  int revision = 0;
+  Future<void> refresh() async {
+    final version = ++revision;
+    try {
+      final home = await widget.api.request('/api/mobile/home');
+      if (mounted && version == revision)
+        setState(() => user = home['user'] as Json);
+    } catch (e) {
+      if (mounted && version == revision) message(context, e.toString());
+    }
+  }
+
   Future<void> edit(String key, String label) async {
     final ok = await formDialog(
       context,
@@ -481,6 +506,7 @@ class _ProfileState extends State<Profile> {
           method: 'PATCH',
           body: v,
         );
+        revision++;
         user[key] = response[key];
       },
     );
@@ -512,7 +538,11 @@ class _ProfileState extends State<Profile> {
         );
       },
     );
-    if (ok && mounted) setState(() => user['hasPassword'] = 1);
+    if (ok && mounted)
+      setState(() {
+        revision++;
+        user['hasPassword'] = 1;
+      });
   }
 
   Future<void> exit(bool delete) async {
@@ -629,6 +659,6 @@ class _ProfileState extends State<Profile> {
         onPressed: () => exit(true),
         child: const Text('Delete account', style: TextStyle(color: negative)),
       ),
-    ]),
+    ], onRefresh: refresh),
   );
 }

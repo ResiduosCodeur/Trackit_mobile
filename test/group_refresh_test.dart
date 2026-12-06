@@ -35,6 +35,15 @@ class LedgerApi extends TrackApi {
       createdGroup = body!['name'];
       return {'groupId': 1};
     }
+    if (method == 'PATCH' && path == '/api/groups/1/settlements/2') {
+      logs.singleWhere((log) => log['id'] == 2)['amount'] = body!['amount'];
+      return {'success': true};
+    }
+    if (method == 'DELETE' && path == '/api/groups/1/settlements/2') {
+      logs.removeWhere((log) => log['kind'] == 'settlement' && log['id'] == 2);
+      settled = false;
+      return {'success': true};
+    }
     if (method == 'POST') {
       settled = path == '/api/settlements';
       logs.insert(0, {
@@ -77,6 +86,40 @@ class LedgerApi extends TrackApi {
 }
 
 void main() {
+  testWidgets(
+    'pulling down a short group page fetches other members’ changes',
+    (tester) async {
+      FlutterSecureStorage.setMockInitialValues({});
+      tester.view.physicalSize = const Size(480, 1200);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final api = LedgerApi();
+      await tester.pumpWidget(MaterialApp(home: GroupPage(api, 1)));
+      await tester.pumpAndSettle();
+      expect(find.text('Mia owes you'), findsOneWidget);
+      expect(find.text('Mia paid you'), findsNothing);
+
+      await api.request(
+        '/api/settlements',
+        method: 'POST',
+        body: {'amount': '5'},
+      );
+      final list = find.byType(ListView);
+      expect(
+        tester
+            .state<ScrollableState>(find.byType(Scrollable).first)
+            .position
+            .maxScrollExtent,
+        0,
+      );
+      await tester.drag(list, const Offset(0, 600));
+      await tester.pumpAndSettle();
+      expect(find.text('Mia owes you'), findsNothing);
+      expect(find.text('Mia paid you'), findsOneWidget);
+    },
+  );
+
   for (final dashboard in [true, false]) {
     testWidgets(
       'create a group from the ${dashboard ? "dashboard" : "all groups page"}',
@@ -209,5 +252,37 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Mia paid you'), findsOneWidget);
     expect(find.text('Settle up'), findsNothing);
+    final row = find.text('Mia paid you');
+    await tester.ensureVisible(row);
+    await tester.tap(row);
+    await tester.pumpAndSettle();
+    expect(find.text('5.00'), findsOneWidget);
+    await tester.enterText(fields.at(0), '0');
+    await tester.tap(find.text('Save changes'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Enter a positive amount'), findsOneWidget);
+    await tester.enterText(fields.at(0), '3.25');
+    await tester.tap(find.text('Save changes'));
+    await tester.pumpAndSettle();
+    expect(find.text('₹3.25'), findsOneWidget);
+    await tester.tap(row);
+    await tester.pumpAndSettle();
+    expect(find.text('3.25'), findsOneWidget);
+    final deleteAction = find.widgetWithText(
+      OutlinedButton,
+      'Delete settlement',
+    );
+    await tester.tap(deleteAction);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Close').hitTestable());
+    await tester.pumpAndSettle();
+    expect(find.text('Edit settlement'), findsOneWidget);
+    await tester.tap(deleteAction);
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, 'Delete settlement'));
+    await tester.pumpAndSettle();
+    expect(find.text('Mia paid you'), findsNothing);
+    expect(find.text('Bus fare'), findsOneWidget);
+    expect(find.text('Mia owes you'), findsOneWidget);
   });
 }

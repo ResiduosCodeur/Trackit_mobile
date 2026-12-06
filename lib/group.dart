@@ -55,11 +55,12 @@ class _GroupPageState extends State<GroupPage> {
       queryParameters: {'q': query, 'page': '$page'},
     ).toString(),
   );
-  void refresh() {
+  Future<void> refresh() async {
     if (!mounted) return;
     setState(() {
       data = load();
     });
+    await data.then<void>((_) {}, onError: (Object _) {});
   }
 
   Future<void> edit(Json d, [Json? log]) async {
@@ -79,6 +80,61 @@ class _GroupPageState extends State<GroupPage> {
     }
   }
 
+  int amountInPaise(Map<String, String> values) {
+    final amount = cents(values['amount']!) ?? 0;
+    if (amount <= 0 || amount > 9999999999) {
+      throw const ApiError(
+        'Enter a positive amount up to ₹99,999,999.99 with at most two decimal places.',
+      );
+    }
+    return amount;
+  }
+
+  Future<void> editSettlement(Json log) async {
+    final endpoint = "/api/groups/${widget.id}/settlements/${log['id']}";
+    final ok = await formDialog(
+      context,
+      'Edit settlement',
+      [
+        InputSpec(
+          'amount',
+          'Amount (₹)',
+          value: log['amount'].toString(),
+          decimal: true,
+        ),
+      ],
+      (values) async {
+        amountInPaise(values);
+        await widget.api.request(
+          endpoint,
+          method: 'PATCH',
+          body: {'amount': values['amount']},
+        );
+      },
+      detail:
+          "${log['payer_name']} paid ${log['receiver_name']} · ${date(log['created_at'])}",
+      button: 'Save changes',
+      deleteAction: (
+        label: 'Delete settlement',
+        confirm: () => formDialog(
+          context,
+          'Delete settlement?',
+          [],
+          (_) async {
+            await widget.api.request(endpoint, method: 'DELETE');
+          },
+          detail:
+              "Remove the ${money(log['amount'])} payment from ${log['payer_name']} "
+              "to ${log['receiver_name']} recorded on ${date(log['created_at'])}? "
+              "This updates the balances. Any money transferred stays with the recipient.",
+          button: 'Delete settlement',
+          danger: true,
+        ),
+      ),
+    );
+    if (ok && mounted) showLatest();
+  }
+
   Future<void> settle(Json debt, int me, List<Json> members) async {
     final pay = debt['from']['userId'] == me;
     final other = debt[pay ? 'to' : 'from'];
@@ -88,15 +144,6 @@ class _GroupPageState extends State<GroupPage> {
         .firstOrNull;
     final upiId = (recipient?['upi_id'] as String?)?.trim();
     final hasUpi = upiId != null && upiId.isNotEmpty;
-    int amountInPaise(Map<String, String> values) {
-      final amount = cents(values['amount']!) ?? 0;
-      if (amount <= 0 || amount > 9999999999) {
-        throw const ApiError(
-          'Enter a positive amount up to ₹99,999,999.99 with at most two decimal places.',
-        );
-      }
-      return amount;
-    }
 
     final ok = await formDialog(
       context,
@@ -289,7 +336,12 @@ class _GroupPageState extends State<GroupPage> {
                   color: l['kind'] == 'expense' ? ink : positive,
                 ),
               ),
-              onTap: l['kind'] == 'expense' ? () => edit(d, l) : null,
+              onTap: l['kind'] == 'expense'
+                  ? () => edit(d, l)
+                  : l['kind'] == 'settlement' &&
+                        (l['payer_id'] == me || l['receiver_id'] == me)
+                  ? () => editSettlement(l)
+                  : null,
             ),
           ], padding: 12),
         if (page > 1 || d['hasNext'] == true)
@@ -317,7 +369,7 @@ class _GroupPageState extends State<GroupPage> {
               ),
             ],
           ),
-      ]);
+      ], onRefresh: refresh);
     }),
   );
 }

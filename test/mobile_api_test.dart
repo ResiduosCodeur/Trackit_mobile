@@ -139,10 +139,25 @@ void main() {
       data = await guest.request(detail);
       expect(data['logs'].single['split']['splitType'], 'custom');
       expect(data['simplifiedDebts'].single['amount'], 70);
-      await guest.request(
+      final payment = await guest.request(
         '/api/settlements',
         method: 'POST',
         body: {'groupId': groupId, 'receiverId': me, 'amount': '70.00'},
+      );
+      expect((await owner.request(detail))['debts'], isEmpty);
+      final paymentPath = "$group/settlements/${payment['settlementId']}";
+      await owner.request(
+        paymentPath,
+        method: 'PATCH',
+        body: {'amount': '45.50'},
+      );
+      data = await guest.request(detail);
+      expect(data['debts'].single['amount'], 24.5);
+      expect(data['simplifiedDebts'].single['amount'], 24.5);
+      await guest.request(
+        paymentPath,
+        method: 'PATCH',
+        body: {'amount': '70.00'},
       );
       expect((await owner.request(detail))['debts'], isEmpty);
       await owner.request(
