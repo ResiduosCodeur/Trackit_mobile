@@ -182,6 +182,7 @@ class _HomePageState extends State<HomePage> {
           ),
         ],
       ),
+      floatingActionButton: _CreateGroupButton(widget.api, group),
       body: RefreshIndicator(
         onRefresh: () async {
           refresh();
@@ -193,61 +194,62 @@ class _HomePageState extends State<HomePage> {
             title(user['name'] ?? 'there', 36),
             note('Keep track of shared expenses, all in one place.'),
           ], gap: 4),
-          panel([
-            title('Create a new group'),
-            note(
-              'Start tracking expenses with your friends, roommates or teammates.',
-            ),
-            CreateGroupForm(widget.api, group, hero: true),
-          ]),
           Row(
             children: [
-              Expanded(
-                child: title(
-                  "Your groups (${d['groupCount'] ?? groups.length})",
-                  20,
-                ),
-              ),
+              Expanded(child: title('Recent groups', 20)),
               TextButton(
-                onPressed: () => open(AllGroups(widget.api)),
+                onPressed: () => open(
+                  AllGroups(widget.api, groupCount: d['groupCount'] as int?),
+                ),
                 child: const Text('All groups →'),
               ),
             ],
           ),
           if (groups.isEmpty)
-            panel([
-              note(
-                'No groups yet. Create your first one above to get started.',
-              ),
-            ]),
-          for (final g in groups.take(3)) groupCard(g),
+            panel([note('No groups yet. Tap + to create your first group.')]),
+          for (final g in groups.take(6)) groupCard(g),
         ]),
       ),
     );
   });
 }
 
-class CreateGroupForm extends StatefulWidget {
+class _CreateGroupButton extends StatelessWidget {
   final TrackApi api;
   final Future<void> Function(int) open;
-  final bool hero;
-  const CreateGroupForm(this.api, this.open, {super.key, this.hero = false});
+  const _CreateGroupButton(this.api, this.open);
+
   @override
-  State<CreateGroupForm> createState() => _CreateGroupFormState();
+  Widget build(BuildContext context) => FloatingActionButton(
+    shape: const CircleBorder(),
+    tooltip: 'Create group',
+    onPressed: () async {
+      final id = await showDialog<int>(
+        context: context,
+        barrierDismissible: false,
+        builder: (_) => _CreateGroupDialog(api),
+      );
+      if (id != null && context.mounted) await open(id);
+    },
+    child: const Icon(Icons.add),
+  );
 }
 
-class _CreateGroupFormState extends State<CreateGroupForm> {
-  final name = TextEditingController();
+class _CreateGroupDialog extends StatefulWidget {
+  final TrackApi api;
+  const _CreateGroupDialog(this.api);
+
+  @override
+  State<_CreateGroupDialog> createState() => _CreateGroupDialogState();
+}
+
+class _CreateGroupDialogState extends State<_CreateGroupDialog> {
+  String name = '';
   bool busy = false;
   String? error;
-  @override
-  void dispose() {
-    name.dispose();
-    super.dispose();
-  }
 
   Future<void> create() async {
-    if (busy || name.text.trim().isEmpty) return;
+    if (busy || name.isEmpty) return;
     setState(() {
       busy = true;
       error = null;
@@ -256,62 +258,46 @@ class _CreateGroupFormState extends State<CreateGroupForm> {
       final group = await widget.api.request(
         '/api/groups',
         method: 'POST',
-        body: {'name': name.text.trim()},
+        body: {'name': name},
       );
-      if (!mounted) return;
-      name.clear();
-      await widget.open(group['groupId']);
+      if (mounted) Navigator.pop(context, group['groupId'] as int);
     } catch (e) {
-      if (mounted) setState(() => error = e.toString());
-    } finally {
-      if (mounted) setState(() => busy = false);
+      if (mounted)
+        setState(() {
+          busy = false;
+          error = e.toString();
+        });
     }
   }
 
   @override
-  Widget build(BuildContext c) {
-    final input = TextField(
-      controller: name,
-      enabled: !busy,
-      maxLength: 255,
-      decoration: const InputDecoration(
-        counterText: '',
-        hintText: 'Group name',
-        prefixIcon: Icon(Icons.people_outline),
-      ),
-      onSubmitted: (_) => create(),
-      onChanged: (_) => setState(() {}),
-    );
-    final button = FilledButton(
-      onPressed: busy || name.text.trim().isEmpty ? null : create,
-      child: Text(
-        busy
-            ? 'Creating…'
-            : widget.hero
-            ? 'Create group →'
-            : 'Create',
-      ),
-    );
-    return stacked([
-      if (MediaQuery.sizeOf(c).width < 640) ...[
-        input,
-        button,
-      ] else
-        Row(
-          children: [
-            Expanded(child: input),
-            const SizedBox(width: 12),
-            button,
-          ],
+  Widget build(BuildContext context) => PopScope(
+    canPop: !busy,
+    child: FormSheet('Create group', busy, [
+      TextField(
+        autofocus: true,
+        enabled: !busy,
+        maxLength: 255,
+        decoration: const InputDecoration(
+          labelText: 'Group name',
+          counterText: '',
         ),
+        onChanged: (value) => setState(() => name = value.trim()),
+        onSubmitted: (_) => create(),
+      ),
       if (error != null) Text(error!, style: const TextStyle(color: negative)),
-    ]);
-  }
+      FilledButton(
+        onPressed: busy || name.isEmpty ? null : create,
+        child: Text(busy ? 'Creating…' : 'Create group'),
+      ),
+    ]),
+  );
 }
 
 class AllGroups extends StatefulWidget {
   final TrackApi api;
-  const AllGroups(this.api, {super.key});
+  final int? groupCount;
+  const AllGroups(this.api, {super.key, this.groupCount});
   @override
   State<AllGroups> createState() => _AllGroupsState();
 }
@@ -348,15 +334,15 @@ class _AllGroupsState extends State<AllGroups> {
   @override
   Widget build(BuildContext c) => Scaffold(
     appBar: bar('All groups'),
+    floatingActionButton: _CreateGroupButton(widget.api, open),
     body: DataView(data, refresh, (d) {
       final list = rows(d['groups']);
+      final count = d['groupCount'] ?? widget.groupCount;
       final p = page;
       return PageBody([
-        title('Create Group'),
-        panel([CreateGroupForm(widget.api, open)]),
         Row(
           children: [
-            title('Your groups'),
+            title(count == null ? 'Your groups' : 'Your groups ($count)'),
             const SizedBox(width: 12),
             Expanded(
               child: TextField(

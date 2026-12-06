@@ -200,6 +200,7 @@ Future<bool> formDialog(
   List<InputSpec> fields,
   Future<void> Function(Map<String, String>) save, {
   String? detail,
+  Widget? detailWidget,
   String button = 'Save',
   bool danger = false,
   String? secondaryLabel,
@@ -214,6 +215,7 @@ Future<bool> formDialog(
           fields,
           save,
           detail,
+          detailWidget,
           button,
           danger,
           secondaryLabel,
@@ -230,6 +232,7 @@ class _EditDialog extends StatefulWidget {
   final Future<void> Function(Map<String, String>) save;
   final bool danger;
   final String? detail;
+  final Widget? detailWidget;
   final String? secondaryLabel;
   final Widget? secondaryIcon;
   final Future<void> Function(Map<String, String>)? secondaryAction;
@@ -238,6 +241,7 @@ class _EditDialog extends StatefulWidget {
     this.fields,
     this.save,
     this.detail,
+    this.detailWidget,
     this.button,
     this.danger,
     this.secondaryLabel,
@@ -277,6 +281,7 @@ class _EditDialogState extends State<_EditDialog> {
     canPop: !busy,
     child: FormSheet(widget.heading, busy, [
       if (widget.detail != null) note(widget.detail!),
+      if (widget.detailWidget != null) widget.detailWidget!,
       for (final s in widget.fields) Entry(s, (v) => values[s.key] = v),
       if (error != null) Text(error!, style: const TextStyle(color: negative)),
       if (widget.secondaryLabel != null)

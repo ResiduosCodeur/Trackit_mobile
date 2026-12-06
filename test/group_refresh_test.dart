@@ -4,6 +4,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:trackit_mobile2/api.dart';
 import 'package:trackit_mobile2/group.dart';
+import 'package:trackit_mobile2/home.dart';
+import 'package:trackit_mobile2/upi.dart';
 
 class LedgerApi extends TrackApi {
   LedgerApi({this.viewer = 1}) : super(Uri.parse('https://example.org'));
@@ -12,6 +14,7 @@ class LedgerApi extends TrackApi {
   final from = {'userId': 2, 'name': 'Mia'};
   final to = {'userId': 1, 'name': 'Sam'};
   bool settled = false;
+  String? createdGroup;
 
   @override
   Future<dynamic> request(
@@ -20,6 +23,18 @@ class LedgerApi extends TrackApi {
     Json? body,
     bool form = false,
   }) async {
+    if (path == '/api/mobile/home') {
+      return {
+        'user': {'name': 'Sam'},
+        'groups': [],
+        'invitations': [],
+      };
+    }
+    if (path.startsWith('/api/mobile/groups?')) return {'groups': []};
+    if (path == '/api/groups' && method == 'POST') {
+      createdGroup = body!['name'];
+      return {'groupId': 1};
+    }
     if (method == 'POST') {
       settled = path == '/api/settlements';
       logs.insert(0, {
@@ -40,7 +55,7 @@ class LedgerApi extends TrackApi {
     ];
     return {
       'group': {
-        'name': 'Trip',
+        'name': createdGroup ?? 'Trip',
         'created_at': '2026-12-05',
         'creator_name': 'Sam',
       },
@@ -62,17 +77,63 @@ class LedgerApi extends TrackApi {
 }
 
 void main() {
+  for (final dashboard in [true, false]) {
+    testWidgets(
+      'create a group from the ${dashboard ? "dashboard" : "all groups page"}',
+      (tester) async {
+        FlutterSecureStorage.setMockInitialValues({});
+        final api = LedgerApi();
+        await tester.pumpWidget(
+          MaterialApp(
+            home: dashboard
+                ? HomePage(api: api, logout: () {}, onJoinHandled: () {})
+                : AllGroups(api),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('Group name'), findsNothing);
+        await tester.tap(find.byTooltip('Create group'));
+        await tester.pumpAndSettle();
+        final submit = find.widgetWithText(FilledButton, 'Create group');
+        expect(tester.widget<FilledButton>(submit).onPressed, isNull);
+        await tester.enterText(
+          find.widgetWithText(TextField, 'Group name'),
+          '  Flatmates  ',
+        );
+        await tester.pump();
+        await tester.tap(submit);
+        await tester.pumpAndSettle();
+        expect(api.createdGroup, 'Flatmates');
+        expect(find.byType(GroupPage), findsOneWidget);
+        expect(find.byType(Dialog), findsNothing);
+      },
+    );
+  }
+
+  test('QR payload encodes the recipient and INR amount', () {
+    final uri = Uri.parse(upiQrPayload('sam@bank', 'Sam & Co', '2.50'));
+    expect(uri.scheme, 'upi');
+    expect(uri.host, 'pay');
+    expect(uri.queryParameters, {
+      'pa': 'sam@bank',
+      'pn': 'Sam & Co',
+      'am': '2.50',
+      'cu': 'INR',
+    });
+  });
+
   testWidgets(
     'UPI uses the creditor and edited amount until explicitly recorded',
     (tester) async {
       FlutterSecureStorage.setMockInitialValues({});
       final api = LedgerApi(viewer: 2);
       final messenger = tester.binding.defaultBinaryMessenger;
-      const channel = MethodChannel('trackit/upi');
-      Uri? opened;
+      const channel = SystemChannels.platform;
+      String? copied;
       messenger.setMockMethodCallHandler(channel, (call) async {
-        expect(call.method, 'open');
-        opened = Uri.parse(call.arguments as String);
+        if (call.method == 'Clipboard.setData') {
+          copied = call.arguments['text'] as String;
+        }
         return null;
       });
       addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
@@ -85,17 +146,19 @@ void main() {
         of: find.byType(Dialog),
         matching: find.byType(TextFormField),
       );
+      await tester.tap(find.byTooltip('Copy UPI ID'));
+      await tester.pump();
+      expect(copied, 'sam@bank');
       await tester.enterText(amount, '2.5');
-      await tester.tap(find.text('Pay with UPI app'));
+      await tester.tap(find.text('Generate QR code'));
       await tester.pumpAndSettle();
-      expect(opened?.scheme, 'upi');
-      expect(opened?.host, 'pay');
-      expect(opened?.queryParameters, {
-        'pa': 'sam@bank',
-        'pn': 'Sam',
-        'am': '2.50',
-        'cu': 'INR',
-      });
+      expect(
+        find.bySemanticsLabel('UPI payment QR code for sam@bank'),
+        findsOneWidget,
+      );
+      expect(find.text('₹2.50'), findsOneWidget);
+      await tester.tap(find.text('Close'));
+      await tester.pumpAndSettle();
       expect(api.logs, isEmpty);
       await tester.tap(find.text('Record payment'));
       await tester.pumpAndSettle();
@@ -131,7 +194,17 @@ void main() {
     expect(find.text('Bus fare'), findsOneWidget);
     await tester.tap(find.text('Settle up'));
     await tester.pumpAndSettle();
-    expect(find.text('Pay with UPI app'), findsNothing);
+    expect(find.text('sam@bank'), findsOneWidget);
+    await tester.tap(find.text('Generate QR code'));
+    await tester.pumpAndSettle();
+    expect(find.text('Pay Sam'), findsOneWidget);
+    expect(
+      find.bySemanticsLabel('UPI payment QR code for sam@bank'),
+      findsOneWidget,
+    );
+    expect(find.widgetWithText(AlertDialog, '₹5.00'), findsOneWidget);
+    await tester.tap(find.text('Close'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Record payment'));
     await tester.pumpAndSettle();
     expect(find.text('Mia paid you'), findsOneWidget);

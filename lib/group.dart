@@ -82,10 +82,12 @@ class _GroupPageState extends State<GroupPage> {
   Future<void> settle(Json debt, int me, List<Json> members) async {
     final pay = debt['from']['userId'] == me;
     final other = debt[pay ? 'to' : 'from'];
+    final receiver = debt['to'];
     final recipient = members
-        .where((m) => m['id'] == other['userId'])
+        .where((m) => m['id'] == receiver['userId'])
         .firstOrNull;
-    final upiId = recipient?['upi_id'] as String?;
+    final upiId = (recipient?['upi_id'] as String?)?.trim();
+    final hasUpi = upiId != null && upiId.isNotEmpty;
     int amountInPaise(Map<String, String> values) {
       final amount = cents(values['amount']!) ?? 0;
       if (amount <= 0 || amount > 9999999999) {
@@ -120,28 +122,17 @@ class _GroupPageState extends State<GroupPage> {
         );
       },
       detail: pay
-          ? (upiId == null || upiId.isEmpty
+          ? (!hasUpi
                 ? "${other['name']} hasn’t added a UPI ID. You can still record a payment."
-                : "Pay ${other['name']} at $upiId. After the payment succeeds, return here to record it.")
-          : "Record a payment from ${other['name']}.",
-      secondaryLabel: pay ? 'Pay with UPI app' : null,
-      secondaryIcon: DecoratedBox(
-        decoration: BoxDecoration(
-          color: Colors.white,
-          borderRadius: BorderRadius.circular(4),
-        ),
-        child: Padding(
-          padding: const EdgeInsets.all(4),
-          child: Image.asset(
-            'assets/images/upi.png',
-            width: 46,
-            height: 17,
-            excludeFromSemantics: true,
-          ),
-        ),
-      ),
-      secondaryAction: pay && upiId != null && upiId.isNotEmpty
-          ? (v) => payWithUpi(context, upiId, other['name'], amountInPaise(v))
+                : "Pay ${other['name']}, then record the completed payment.")
+          : hasUpi
+          ? "Show your QR code to ${other['name']}, then record the payment once received."
+          : "Add your UPI ID in Profile to generate a QR code. You can still record a payment from ${other['name']}.",
+      detailWidget: hasUpi ? UpiIdRow(upiId) : null,
+      secondaryLabel: hasUpi ? 'Generate QR code' : null,
+      secondaryIcon: const Icon(Icons.qr_code),
+      secondaryAction: hasUpi
+          ? (v) => showUpiQr(context, upiId, receiver['name'], amountInPaise(v))
           : null,
       button: 'Record payment',
     );
